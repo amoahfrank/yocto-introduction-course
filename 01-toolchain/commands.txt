@@ -1,0 +1,36 @@
+# HW01 (tag hw01-toolchain): reproduce the build and the host-side checks.
+# Run in Bash from the repository root, in one shell session, for example:
+#   bash 01-toolchain/commands.txt
+# Nothing waits for input; sudo is used only if host tools are missing.
+
+# 1. Host tools (skipped if already installed)
+dpkg -s make file wget xz-utils >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y make file wget xz-utils; }
+
+# 2. Toolchain: Bootlin aarch64--glibc--stable-2024.05-1 (reused if present, otherwise downloaded and checksum-verified)
+TC_NAME=aarch64--glibc--stable-2024.05-1
+TC_ROOT="$HOME/toolchains"
+TC_URL="https://toolchains.bootlin.com/downloads/releases/toolchains/aarch64/tarballs/$TC_NAME.tar.xz"
+TC_SHA256=b0fad860eb94b503a56d66ca8b9ba06d2d4826943e37ebd1d7217423f6ea5bb2
+mkdir -p "$TC_ROOT"
+test -x "$TC_ROOT/$TC_NAME/bin/aarch64-linux-gcc" || { wget -nv -O "$TC_ROOT/$TC_NAME.tar.xz" "$TC_URL" && echo "$TC_SHA256  $TC_ROOT/$TC_NAME.tar.xz" | sha256sum -c - && tar -xf "$TC_ROOT/$TC_NAME.tar.xz" -C "$TC_ROOT"; }
+export PATH="$TC_ROOT/$TC_NAME/bin:$PATH"
+export CROSS_COMPILE=aarch64-linux-
+"${CROSS_COMPILE}gcc" --version
+
+# 3. Clean build
+cd 01-toolchain/hello-shared
+make clean
+make
+
+# 4. Architecture of both artifacts
+file hello libmessage.so
+
+# 5. Dynamic linkage: dependencies, runtime search path, symbols, interpreter
+"${CROSS_COMPILE}readelf" -d hello
+"${CROSS_COMPILE}readelf" -d libmessage.so
+"${CROSS_COMPILE}readelf" -W --dyn-syms hello
+"${CROSS_COMPILE}readelf" -W --dyn-syms libmessage.so
+"${CROSS_COMPILE}readelf" -l hello
+
+# 6. Back to the repository root
+cd ../..
