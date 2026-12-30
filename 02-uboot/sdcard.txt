@@ -1,0 +1,17 @@
+NAME    SIZE TYPE VENDOR   MODEL
+sde     7.4G disk Generic- SD/MMC CRW
+└─sde1  7.4G part          
+Model: Generic- SD/MMC CRW (scsi)
+Disk /dev/sde: 7989MB
+Sector size (logical/physical): 512B/512B
+Partition Table: msdos
+Disk Flags: 
+
+Number  Start   End     Size    Type     File system  Flags
+ 1      1049kB  7989MB  7988MB  primary  fat32        lba
+
+   79532 bcm2712-rpi-5-b.dtb
+      69 config.txt
+    1363 overlays/bcm2712d0.dtbo
+     271 overlays/disable-bt-pi5.dtbo
+  937824 u-boot.bin

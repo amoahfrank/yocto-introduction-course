@@ -1,0 +1,60 @@
+# HW02 (tag hw02-uboot): build U-Boot for the Raspberry Pi 5 and collect the SD-card files.
+# Run in Bash from the repository root:  bash 02-uboot/commands.txt
+# Work happens in ~/hw02-work (outside the repository); results are copied to 02-uboot/.
+# Sudo is used only if host packages are missing.
+set -eo pipefail
+REPO="$PWD"
+WORK="$HOME/hw02-work"
+mkdir -p "$WORK/logs" "$WORK/boot/overlays"
+
+# 1. Host packages (skipped if already installed)
+PKGS="make gcc bison flex bc swig wget xz-utils git python3-dev python3-setuptools libssl-dev libgnutls28-dev device-tree-compiler"
+dpkg -s $PKGS >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y $PKGS; }
+
+# 2. Toolchain from lesson 1 (reused if present, otherwise downloaded and checksum-verified)
+TC_NAME=aarch64--glibc--stable-2024.05-1
+TC_ROOT="$HOME/toolchains"
+TC_URL="https://toolchains.bootlin.com/downloads/releases/toolchains/aarch64/tarballs/$TC_NAME.tar.xz"
+TC_SHA256=b0fad860eb94b503a56d66ca8b9ba06d2d4826943e37ebd1d7217423f6ea5bb2
+mkdir -p "$TC_ROOT"
+test -x "$TC_ROOT/$TC_NAME/bin/aarch64-linux-gcc" || { wget -nv -O "$TC_ROOT/$TC_NAME.tar.xz" "$TC_URL" && echo "$TC_SHA256  $TC_ROOT/$TC_NAME.tar.xz" | sha256sum -c - && tar -xf "$TC_ROOT/$TC_NAME.tar.xz" -C "$TC_ROOT"; }
+export PATH="$TC_ROOT/$TC_NAME/bin:$PATH"
+export CROSS_COMPILE=aarch64-linux-
+export ARCH=arm64
+
+# 3. U-Boot source: shallow clone of one release
+test -d "$WORK/u-boot" || git clone --depth=1 --branch v2026.07 https://github.com/u-boot/u-boot.git "$WORK/u-boot"
+
+# 4. Configure and build in a separate build/ directory
+cd "$WORK/u-boot"
+rm -rf build
+{ "${CROSS_COMPILE}gcc" --version | head -1; make O=build rpi_arm64_defconfig; make O=build -j"$(nproc)"; } > "$WORK/logs/build.log" 2>&1
+tail -3 "$WORK/logs/build.log"
+
+# 5. Raspberry Pi firmware repository: device tree and overlays for the Pi 5
+test -d "$WORK/firmware" || git clone --depth=1 --single-branch --branch master https://github.com/raspberrypi/firmware.git "$WORK/firmware"
+
+# 6. Collect the boot files
+cd "$WORK"
+cp u-boot/build/u-boot.bin boot/
+cp firmware/boot/bcm2712-rpi-5-b.dtb boot/
+cp firmware/boot/overlays/bcm2712d0.dtbo firmware/boot/overlays/disable-bt-pi5.dtbo boot/overlays/
+printf '%s\n' 'enable_uart=1' 'arm_64bit=1' 'kernel=u-boot.bin' 'dtoverlay=disable-bt-pi5' > boot/config.txt
+
+# 7. Checks: U-Boot version, commits used, debug UART in the device tree
+{
+    grep -a -o 'U-Boot 20[0-9.]* ([^)]*)' boot/u-boot.bin | sort -u
+    echo "u-boot commit:   $(git -C u-boot log -1 --format=%H)"
+    echo "firmware commit: $(git -C firmware log -1 --format=%H)"
+    echo "console:         $(fdtget boot/bcm2712-rpi-5-b.dtb /chosen stdout-path)"
+    echo "console driver:  $(fdtget boot/bcm2712-rpi-5-b.dtb /soc@107c000000/serial@7d001000 compatible)"
+    echo "SoC:             $(fdtget boot/bcm2712-rpi-5-b.dtb / compatible)"
+    (cd boot && find . -type f | sort | xargs sha256sum)
+} | tee "$WORK/logs/boot-files.txt"
+
+# 8. Copy the results into the repository
+mkdir -p "$REPO/02-uboot/boot"
+cp -r boot/. "$REPO/02-uboot/boot/"
+cp logs/build.log logs/boot-files.txt "$REPO/02-uboot/"
+cp u-boot/build/.config "$REPO/02-uboot/u-boot.config"
+cd "$REPO"
